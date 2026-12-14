@@ -1,0 +1,739 @@
+[gml_api]
+module GMONNX;
+
+// GMONNX: runs neural networks in the ONNX format inside the game, offline, with Microsoft's ONNX Runtime.
+//
+// 1. Load a model (.onnx) with onnx_session_load. It loads on a thread of its own; the callback tells when it is ready.
+// 2. Put numbers into tensors: from a buffer, an array, a picture or a sound.
+// 3. onnx_run(session, [input tensors], options, callback) runs the model on that thread. The callback gets the output
+//    tensors a frame or more later.
+// 4. Read the outputs, and free them with onnx_tensor_free: tensors hold memory until you do.
+//
+// Sessions, tensors and runs are numbers > 0. Functions that create something return the number or a negative OnnxStatus;
+// functions that change something return an OnnxStatus (Ok = 0). onnx_last_error() says what went wrong in words.
+// The script GMONNX_Tools has the GML side: arrays, surfaces, sprites, and a listener for sound that keeps coming.
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+enum OnnxStatus : int32
+{
+    Ok = 0,
+    InvalidHandle = -1,    // not a session, tensor or run, or it was freed
+    InvalidArgument = -2,
+    FileNotFound = -3,
+    LoadFailed = -4,       // a damaged file, or a model this runtime can't run
+    RuntimeMissing = -5,   // the ONNX Runtime library is not next to the game
+    NotReady = -6,         // the model is still loading
+    RunFailed = -7,
+    ShapeMismatch = -8,    // a tensor's shape is not what the model wants
+    TypeMismatch = -9,     // a tensor's type is not what the model wants
+    BufferTooSmall = -10,
+    OutOfRange = -11,
+    NotSupported = -12,
+    Cancelled = -13,
+    OutOfMemory = -14
+}
+
+// What the numbers of a tensor are. The same numbers as in the ONNX format
+[global, bind = typed_gml]
+enum OnnxType : int32
+{
+    Unknown = 0,   // text, sequences, maps: GMONNX can load such a model, but not read that value
+    Float32 = 1,
+    Uint8 = 2,
+    Int8 = 3,
+    Uint16 = 4,
+    Int16 = 5,
+    Int32 = 6,
+    Int64 = 7,
+    Bool = 9,
+    Float16 = 10,
+    Float64 = 11,
+    Uint32 = 12,
+    Uint64 = 13
+}
+
+// Where a model runs. onnx_has_accelerator() tells what this build has
+[global, bind = typed_gml]
+enum OnnxAccelerator : int32
+{
+    Processor = 0,  // works everywhere, with every model
+    Hardware = 1,   // this platform's accelerator: Core ML, DirectML, NNAPI or, in a browser, WebGPU. Without one: the processor
+    Fastest = 2,    // loads the model with each one, times it, and keeps the fastest. Loading takes longer
+    CoreML = 10,    // macOS, iOS: graphics card and Neural Engine
+    DirectML = 11,  // Windows: graphics card. Needs the DirectML build of onnxruntime.dll
+    NNAPI = 12,     // Android
+    XNNPACK = 13,   // another library for the processor
+    WebGPU = 14     // macOS, and browsers that have it (tools/fetch_onnxruntime.py webgpu)
+}
+
+// How a picture lies in a tensor
+[global, bind = typed_gml]
+enum OnnxLayout : int32
+{
+    PlanesFirst = 0,  // [1, channels, height, width], "NCHW": PyTorch
+    PlanesLast = 1    // [1, height, width, channels], "NHWC": TensorFlow
+}
+
+[global, bind = typed_gml]
+enum OnnxChannels : int32
+{
+    RGB = 0,
+    BGR = 1,
+    Gray = 2,
+    RGBA = 3,
+    Alpha = 4
+}
+
+// A picture whose proportions are not the model's
+[global, bind = typed_gml]
+enum OnnxFit : int32
+{
+    Stretch = 0,
+    Cover = 1,    // keeps the proportions, cuts off what is too much
+    Contain = 2   // keeps the proportions, fills the rest with pad_colour
+}
+
+// Colours for a tensor with one number per pixel
+[global, bind = typed_gml]
+enum OnnxPalette : int32
+{
+    Gray = 0,
+    Heat = 1,    // black, red, yellow, white
+    Ocean = 2,   // dark blue, green, light yellow
+    Rainbow = 3
+}
+
+[global, bind = typed_gml]
+enum OnnxBoxFormat : int32
+{
+    Corners = 0,  // left, top, right, bottom
+    Center = 1,   // middle x, middle y, width, height (YOLO)
+    Size = 2      // left, top, width, height
+}
+
+[global, bind = typed_gml]
+enum OnnxMelScale : int32
+{
+    HTK = 0,    // torchaudio, TensorFlow
+    Slaney = 1  // librosa
+}
+
+[global, bind = typed_gml]
+enum OnnxLogarithm : int32
+{
+    None = 0,
+    Natural = 1,
+    Ten = 2,
+    Decibel = 3   // 10 * log10
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Structs
+// ---------------------------------------------------------------------------------------------------------------------
+
+// onnx_session_load: every field is optional
+[global]
+class `[[OnnxSessionOptions]]` prototype Object
+{
+    // OnnxAccelerator. Default Processor
+    [field, type_hint = `real?`]
+    property accelerator : gmval { get; set; }
+    // true (default): when the accelerator is missing or refuses the model, the processor runs it, and fallback_reason says why.
+    // false: loading fails then
+    [field, type_hint = `bool?`]
+    property allow_fallback : gmval { get; set; }
+    // Processor threads for this model. Default: half of the cores, 4 at most. 1 is best for very small models
+    [field, type_hint = `real?`]
+    property threads : gmval { get; set; }
+    // Run the model once with zeros before it is called ready: the first run is the slowest. Default false
+    [field, type_hint = `bool?`]
+    property warm_up : gmval { get; set; }
+    // Fixes named free sizes, for example ["batch", "height"] with dimension_values [1, 256]. Accelerators like fixed sizes
+    [field, type_hint = `string[]?`]
+    property dimension_names : gmval { get; set; }
+    [field, type_hint = `real[]?`]
+    property dimension_values : gmval { get; set; }
+}
+
+[global]
+class `[[OnnxSessionInfo]]` prototype Object
+{
+    [field] property session : int32 { get; set; }
+    [field] property ready : bool { get; set; }
+    // OnnxStatus: NotReady while it loads
+    [field] property status : int32 { get; set; }
+    [field] property error_message : string { get; set; }
+    [field] property input_count : int32 { get; set; }
+    [field] property output_count : int32 { get; set; }
+    // OnnxAccelerator: what really runs the model
+    [field] property accelerator : int32 { get; set; }
+    [field] property accelerator_name : string { get; set; }
+    // Not empty: the accelerator that was asked for is not used, or only for a part of the model, and why
+    [field] property fallback_reason : string { get; set; }
+    // Steps of the model after optimising, and how many of them the accelerator took. -1: not known (HTML5)
+    [field] property node_count : int32 { get; set; }
+    [field] property accelerated_nodes : int32 { get; set; }
+    [field] property threads : int32 { get; set; }
+    [field] property load_ms : real { get; set; }
+    // Time of the run with zeros. 0 without warm_up
+    [field] property warm_up_ms : real { get; set; }
+    // The program that made the file
+    [field] property producer : string { get; set; }
+    [field] property graph_name : string { get; set; }
+    [field] property description : string { get; set; }
+    [field] property model_version : real { get; set; }
+    // For onnx_session_get_metadata
+    [field, type_hint = `string[]`]
+    property metadata_keys : gmval { get; set; }
+}
+
+// An input or an output of a model
+[global]
+class `[[OnnxValueInfo]]` prototype Object
+{
+    [field] property found : bool { get; set; }
+    [field] property name : string { get; set; }
+    // OnnxType
+    [field] property tensor_type : int32 { get; set; }
+    // -1: a free size
+    [field, type_hint = `real[]`]
+    property shape : gmval { get; set; }
+    // Names of the free sizes, "" where there is none
+    [field, type_hint = `string[]`]
+    property dimension_names : gmval { get; set; }
+}
+
+// Times of the finished runs
+[global]
+class `[[OnnxSessionStats]]` prototype Object
+{
+    // Runs that wait or work now
+    [field] property waiting : int32 { get; set; }
+    // Runs that finished
+    [field] property run_count : real { get; set; }
+    [field] property failed_count : real { get; set; }
+    [field] property last_ms : real { get; set; }
+    [field] property average_ms : real { get; set; }
+    [field] property best_ms : real { get; set; }
+    [field] property worst_ms : real { get; set; }
+}
+
+[global]
+class `[[OnnxTensorInfo]]` prototype Object
+{
+    [field] property tensor : int32 { get; set; }
+    [field] property valid : bool { get; set; }
+    // OnnxType
+    [field] property tensor_type : int32 { get; set; }
+    [field, type_hint = `real[]`]
+    property shape : gmval { get; set; }
+    [field] property element_count : real { get; set; }
+    [field] property element_bytes : int32 { get; set; }
+    [field] property byte_size : real { get; set; }
+}
+
+// onnx_run: every field is optional
+[global]
+class `[[OnnxRunOptions]]` prototype Object
+{
+    // Names for the tensors, in the same order. Default: the model's own order
+    [field, type_hint = `string[]?`]
+    property input_names : gmval { get; set; }
+    // Only these outputs, in this order. Default: all of them
+    [field, type_hint = `string[]?`]
+    property output_names : gmval { get; set; }
+    // Tensors that get the results instead of new ones: nothing to free afterwards. 0 = a new one
+    [field, type_hint = `int32[]?`]
+    property output_tensors : gmval { get; set; }
+}
+
+// What onnx_run's callback gets
+[global]
+class `[[OnnxResult]]` prototype Object
+{
+    [field] property run : int32 { get; set; }
+    [field] property session : int32 { get; set; }
+    [field] property success : bool { get; set; }
+    // OnnxStatus: Ok, Cancelled, RunFailed...
+    [field] property status : int32 { get; set; }
+    [field] property error_message : string { get; set; }
+    // The output tensors. Free them when you are done: onnx_result_free(result), or onnx_tensor_free for each
+    [field, type_hint = `int32[]`]
+    property outputs : gmval { get; set; }
+    [field, type_hint = `string[]`]
+    property output_names : gmval { get; set; }
+    // How long it waited for its turn
+    [field] property wait_ms : real { get; set; }
+    [field] property run_ms : real { get; set; }
+}
+
+[global]
+class `[[OnnxStats]]` prototype Object
+{
+    [field] property sessions : int32 { get; set; }
+    [field] property tensors : int32 { get; set; }
+    [field] property tensor_bytes : real { get; set; }
+    // Runs that wait or work now
+    [field] property runs : int32 { get; set; }
+}
+
+// onnx_tensor_from_image: every field is optional
+[global]
+class `[[OnnxImageOptions]]` prototype Object
+{
+    // Size of the tensor. Default: the picture's own
+    [field, type_hint = `real?`]
+    property width : gmval { get; set; }
+    [field, type_hint = `real?`]
+    property height : gmval { get; set; }
+    // OnnxFit. Default Stretch
+    [field, type_hint = `real?`]
+    property fit : gmval { get; set; }
+    // OnnxLayout. Default PlanesFirst
+    [field, type_hint = `real?`]
+    property layout : gmval { get; set; }
+    // OnnxChannels. Default RGB
+    [field, type_hint = `real?`]
+    property channels : gmval { get; set; }
+    // OnnxType. Default Float32
+    [field, type_hint = `real?`]
+    property tensor_type : gmval { get; set; }
+    // number = (pixel * scale - mean_value) / deviation, with pixels from 0 to 255. Default 1 / 255 (Uint8: 1)
+    [field, type_hint = `real?`]
+    property scale : gmval { get; set; }
+    // One number, or one per channel. Default 0
+    [field, type_hint = `real[]?`]
+    property mean_value : gmval { get; set; }
+    // Default 1
+    [field, type_hint = `real[]?`]
+    property deviation : gmval { get; set; }
+    // A GameMaker colour. Default black
+    [field, type_hint = `real?`]
+    property pad_colour : gmval { get; set; }
+    // Only this part of the picture
+    [field, type_hint = `real?`]
+    property source_x : gmval { get; set; }
+    [field, type_hint = `real?`]
+    property source_y : gmval { get; set; }
+    [field, type_hint = `real?`]
+    property source_width : gmval { get; set; }
+    [field, type_hint = `real?`]
+    property source_height : gmval { get; set; }
+    // true (default): averages pixels when it makes a picture smaller, as Pillow does. false: takes the nearest pixel
+    [field, type_hint = `bool?`]
+    property smooth : gmval { get; set; }
+}
+
+// onnx_tensor_to_image: every field is optional
+[global]
+class `[[OnnxPictureOptions]]` prototype Object
+{
+    // Size of the picture in the buffer. Default: the tensor's own
+    [field, type_hint = `real?`]
+    property width : gmval { get; set; }
+    [field, type_hint = `real?`]
+    property height : gmval { get; set; }
+    // OnnxLayout. Default PlanesFirst
+    [field, type_hint = `real?`]
+    property layout : gmval { get; set; }
+    // OnnxChannels. Default: 1 = Gray, 3 = RGB, 4 = RGBA
+    [field, type_hint = `real?`]
+    property channels : gmval { get; set; }
+    // pixel = (number * deviation + mean_value) * scale. Default 255
+    [field, type_hint = `real?`]
+    property scale : gmval { get; set; }
+    [field, type_hint = `real[]?`]
+    property mean_value : gmval { get; set; }
+    [field, type_hint = `real[]?`]
+    property deviation : gmval { get; set; }
+    // Makes the smallest number black and the largest white, whatever they are. Default false
+    [field, type_hint = `bool?`]
+    property stretch_range : gmval { get; set; }
+    [field, type_hint = `bool?`]
+    property invert : gmval { get; set; }
+    // OnnxPalette, for one number per pixel. Default Gray
+    [field, type_hint = `real?`]
+    property palette : gmval { get; set; }
+    // Leaves the colours in the buffer and writes only how solid they are: cuts something out of a picture
+    [field, type_hint = `bool?`]
+    property only_alpha : gmval { get; set; }
+    // Which picture of the tensor, when it holds several. Default 0
+    [field, type_hint = `real?`]
+    property index : gmval { get; set; }
+}
+
+[global]
+class `[[OnnxImageFit]]` prototype Object
+{
+    // picture_x = (model_x - offset_x) / scale_x
+    [field] property scale_x : real { get; set; }
+    [field] property scale_y : real { get; set; }
+    [field] property offset_x : real { get; set; }
+    [field] property offset_y : real { get; set; }
+}
+
+// onnx_tensor_from_audio, onnx_tensor_from_wav: every field is optional. Samples become -1 to 1
+[global]
+class `[[OnnxAudioOptions]]` prototype Object
+{
+    // Of the sound in the buffer. Default 44100
+    [field, type_hint = `real?`]
+    property sample_rate : gmval { get; set; }
+    // 1 or 2. Default 1. Two channels are mixed to one
+    [field, type_hint = `real?`]
+    property channels : gmval { get; set; }
+    // OnnxType of the samples: Uint8, Int16 (default), Int32, Float32
+    [field, type_hint = `real?`]
+    property sample_type : gmval { get; set; }
+    // What the model wants. Default: the sound's own
+    [field, type_hint = `real?`]
+    property target_rate : gmval { get; set; }
+    // Samples in the tensor: a longer sound is cut, a shorter one gets silence. Default: as long as the sound is
+    [field, type_hint = `real?`]
+    property length : gmval { get; set; }
+    // Makes the loudest sample 1. Default false
+    [field, type_hint = `bool?`]
+    property normalize : gmval { get; set; }
+    // Shape [samples] instead of [1, samples]. Default false
+    [field, type_hint = `bool?`]
+    property flat : gmval { get; set; }
+}
+
+// onnx_tensor_mel: every field is optional. The defaults are the ones of torchaudio and common speech models
+[global]
+class `[[OnnxMelOptions]]` prototype Object
+{
+    // Default 16000
+    [field, type_hint = `real?`]
+    property sample_rate : gmval { get; set; }
+    // A power of two. Default 512
+    [field, type_hint = `real?`]
+    property fft_size : gmval { get; set; }
+    // Samples under one Hann window. Default: fft_size
+    [field, type_hint = `real?`]
+    property window_size : gmval { get; set; }
+    // Samples from one column to the next. Default 160
+    [field, type_hint = `real?`]
+    property hop_size : gmval { get; set; }
+    // Default 40
+    [field, type_hint = `real?`]
+    property mel_count : gmval { get; set; }
+    // Default 0
+    [field, type_hint = `real?`]
+    property low_hz : gmval { get; set; }
+    // Default: half the sample rate
+    [field, type_hint = `real?`]
+    property high_hz : gmval { get; set; }
+    // OnnxMelScale. Default HTK
+    [field, type_hint = `real?`]
+    property mel_scale : gmval { get; set; }
+    // librosa's norm="slaney". Default false
+    [field, type_hint = `bool?`]
+    property area_norm : gmval { get; set; }
+    // 2 (default) or 1
+    [field, type_hint = `real?`]
+    property spectrum_power : gmval { get; set; }
+    // OnnxLogarithm. Default Natural
+    [field, type_hint = `real?`]
+    property logarithm : gmval { get; set; }
+    // Smaller values count as this one. Default 0.000001
+    [field, type_hint = `real?`]
+    property log_floor : gmval { get; set; }
+    // The first column is centred on the first sample, with the sound mirrored before it. Default true
+    [field, type_hint = `bool?`]
+    property center : gmval { get; set; }
+    // Shape [1, columns, mels] instead of [1, mels, columns]. Default false
+    [field, type_hint = `bool?`]
+    property time_first : gmval { get; set; }
+    // More than 0: that many cepstral coefficients (MFCC) instead of mel bands
+    [field, type_hint = `real?`]
+    property mfcc_count : gmval { get; set; }
+}
+
+[global]
+class `[[OnnxRange]]` prototype Object
+{
+    [field] property minimum : real { get; set; }
+    [field] property maximum : real { get; set; }
+    [field] property average : real { get; set; }
+    [field] property minimum_index : real { get; set; }
+    [field] property maximum_index : real { get; set; }
+}
+
+[global]
+class `[[OnnxTopK]]` prototype Object
+{
+    // The best first
+    [field, type_hint = `real[]`]
+    property indices : gmval { get; set; }
+    [field, type_hint = `real[]`]
+    property values : gmval { get; set; }
+}
+
+// onnx_nms: every field is optional
+[global]
+class `[[OnnxBoxOptions]]` prototype Object
+{
+    // OnnxBoxFormat. Default Corners
+    [field, type_hint = `real?`]
+    property box_format : gmval { get; set; }
+    // Default 0.25
+    [field, type_hint = `real?`]
+    property score_threshold : gmval { get; set; }
+    // Two boxes of one class that share more than this (0 - 1) are one thing. Default 0.45
+    [field, type_hint = `real?`]
+    property overlap_threshold : gmval { get; set; }
+    // Default 50, at most 150
+    [field, type_hint = `real?`]
+    property max_boxes : gmval { get; set; }
+    // The scores are [classes, boxes] instead of [boxes, classes]. Default false
+    [field, type_hint = `bool?`]
+    property classes_first : gmval { get; set; }
+    // Boxes of different classes can be one thing too. Default false
+    [field, type_hint = `bool?`]
+    property any_class : gmval { get; set; }
+}
+
+[global]
+class `[[OnnxBox]]` prototype Object
+{
+    [field] property left : real { get; set; }
+    [field] property top : real { get; set; }
+    [field] property box_width : real { get; set; }
+    [field] property box_height : real { get; set; }
+    [field] property confidence : real { get; set; }
+    [field] property class_index : int32 { get; set; }
+    // Its row in the boxes tensor
+    [field] property box_index : int32 { get; set; }
+}
+
+[global]
+class `[[OnnxBoxes]]` prototype Object
+{
+    // The best first
+    [field, type_hint = `OnnxBox[]`]
+    property boxes : gmval { get; set; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Version of GMONNX
+[global, bind = typed_gml]
+function onnx_get_version() : string;
+
+// Version of ONNX Runtime, or "" when it can't be opened
+[global, bind = typed_gml]
+function onnx_get_runtime_version() : string;
+
+// Ok: this device can run models. RuntimeMissing: onnx_last_error() says why not
+[global, bind = typed_gml]
+function onnx_get_availability() : int32;
+
+// true: this build of ONNX Runtime has that OnnxAccelerator. It can still refuse a model
+[global, bind = typed_gml]
+function onnx_has_accelerator(accelerator : int32) : bool;
+
+// "Core ML", "Processor"...
+[global, bind = typed_gml]
+function onnx_get_accelerator_name(accelerator : int32) : string;
+
+// Cancels all runs and frees everything. GameMaker calls it when the game ends; after it, everything can be used again
+[global, bind = typed_gml]
+function onnx_shutdown() : int32;
+
+// What went wrong last, in words
+[global, bind = typed_gml]
+function onnx_last_error() : string;
+
+// How much is in use: tensors that only grow in number are never freed
+[global, bind = typed_gml, type_hint = `OnnxStats`]
+function onnx_get_stats() : gmval;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Sessions: a loaded model
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Loads a model on another thread: an included file, or a full path. callback(info) gets an OnnxSessionInfo when it is ready or
+// failed. onnx_run can be called at once: it waits for the model
+[global, bind = typed_gml]
+function onnx_session_load(path : string, [type_hint = `OnnxSessionOptions?`] options : gmval, callback : func) : int32;
+
+// The same from a buffer that holds the .onnx file. It is copied
+[global, bind = typed_gml]
+function onnx_session_load_buffer([type_hint = buffer] model, offset : int32, size : int32, [type_hint = `OnnxSessionOptions?`] options : gmval, callback : func) : int32;
+
+// Frees the model. Its runs are cancelled; tensors stay
+[global, bind = typed_gml]
+function onnx_session_free(session : int32) : int32;
+
+[global, bind = typed_gml]
+function onnx_session_is_ready(session : int32) : bool;
+
+[global, bind = typed_gml, type_hint = `OnnxSessionInfo`]
+function onnx_session_get_info(session : int32) : gmval;
+
+// index: 0 ... input_count - 1
+[global, bind = typed_gml, type_hint = `OnnxValueInfo`]
+function onnx_session_get_input(session : int32, index : int32) : gmval;
+
+[global, bind = typed_gml, type_hint = `OnnxValueInfo`]
+function onnx_session_get_output(session : int32, index : int32) : gmval;
+
+// A text that the maker of the model put into the file, or ""
+[global, bind = typed_gml]
+function onnx_session_get_metadata(session : int32, key : string) : string;
+
+[global, bind = typed_gml, type_hint = `OnnxSessionStats`]
+function onnx_session_get_stats(session : int32) : gmval;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Running
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Runs the model with these tensors and returns the run. callback(result) gets an OnnxResult, always exactly once.
+// The tensors can be changed or freed right after this call: the run keeps what they held
+[global, bind = typed_gml]
+function onnx_run(session : int32, [type_hint = `int32[]`] inputs : gmval, [type_hint = `OnnxRunOptions?`] options : gmval, callback : func) : int32;
+
+// Stops a run. Its callback gets Cancelled
+[global, bind = typed_gml]
+function onnx_run_cancel(run : int32) : int32;
+
+// Stops every run of a session
+[global, bind = typed_gml]
+function onnx_session_cancel(session : int32) : int32;
+
+// true: it waits or works
+[global, bind = typed_gml]
+function onnx_run_is_active(run : int32) : bool;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Tensors: a block of numbers with a shape
+// ---------------------------------------------------------------------------------------------------------------------
+
+// A new tensor, full of zeros
+[global, bind = typed_gml]
+function onnx_tensor_create(tensor_type : int32, [type_hint = `real[]`] shape : gmval) : int32;
+
+[global, bind = typed_gml]
+function onnx_tensor_free(tensor : int32) : int32;
+
+// Frees every tensor there is
+[global, bind = typed_gml]
+function onnx_tensor_free_all() : int32;
+
+[global, bind = typed_gml]
+function onnx_tensor_is_valid(tensor : int32) : bool;
+
+[global, bind = typed_gml, type_hint = `OnnxTensorInfo`]
+function onnx_tensor_get_info(tensor : int32) : gmval;
+
+// Copies numbers from a buffer into a tensor, from element `first` on. source_type (OnnxType) is what the buffer holds: numbers
+// of another type are converted. Returns OnnxStatus
+[global, bind = typed_gml]
+function onnx_tensor_write(tensor : int32, first : real, count : real, [type_hint = buffer] source, offset : int32, source_type : int32) : int32;
+
+// Copies numbers from a tensor into a buffer, converted to target_type. Returns how many, or a negative OnnxStatus. The buffer's
+// used size is not changed: see onnx_tensor_to_buffer in GMONNX_Tools
+[global, bind = typed_gml]
+function onnx_tensor_read(tensor : int32, first : real, count : real, [type_hint = buffer] target, offset : int32, target_type : int32) : int32;
+
+// One number. 0 when there is none
+[global, bind = typed_gml]
+function onnx_tensor_get(tensor : int32, index : real) : real;
+
+[global, bind = typed_gml]
+function onnx_tensor_set(tensor : int32, index : real, value : real) : int32;
+
+[global, bind = typed_gml]
+function onnx_tensor_fill(tensor : int32, value : real) : int32;
+
+// The same numbers in another shape. One size may be -1: it is worked out
+[global, bind = typed_gml]
+function onnx_tensor_reshape(tensor : int32, [type_hint = `real[]`] shape : gmval) : int32;
+
+// A new tensor with a part of one axis: the first 4 of 84 rows
+[global, bind = typed_gml]
+function onnx_tensor_slice(tensor : int32, axis : int32, start : real, length : real) : int32;
+
+// A new tensor with the axes in another order: [0, 2, 1] swaps the last two of three
+[global, bind = typed_gml]
+function onnx_tensor_transpose(tensor : int32, [type_hint = `int32[]`] axes : gmval) : int32;
+
+// A new tensor of another type
+[global, bind = typed_gml]
+function onnx_tensor_convert(tensor : int32, tensor_type : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Arithmetic, for what comes out of a model. axis -1 is the last one
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Turns scores into shares of 1, in place
+[global, bind = typed_gml]
+function onnx_tensor_softmax(tensor : int32, axis : int32) : int32;
+
+// Turns every score into 0 - 1, in place
+[global, bind = typed_gml]
+function onnx_tensor_sigmoid(tensor : int32) : int32;
+
+// number * multiply + add, in place
+[global, bind = typed_gml]
+function onnx_tensor_scale(tensor : int32, multiply : real, add : real) : int32;
+
+// A new Int32 tensor: where along the axis the largest number is
+[global, bind = typed_gml]
+function onnx_tensor_argmax(tensor : int32, axis : int32) : int32;
+
+[global, bind = typed_gml, type_hint = `OnnxRange`]
+function onnx_tensor_get_range(tensor : int32) : gmval;
+
+// The largest numbers and where they are, at most 200
+[global, bind = typed_gml, type_hint = `OnnxTopK`]
+function onnx_tensor_top_k(tensor : int32, count : int32) : gmval;
+
+// What an object detector found, each thing once ("non-maximum suppression"). boxes: [n, 4] or [1, n, 4]. scores: [n], [n, classes]
+// or [1, n, classes]
+[global, bind = typed_gml, type_hint = `OnnxBoxes`]
+function onnx_nms(boxes : int32, scores : int32, [type_hint = `OnnxBoxOptions?`] options : gmval) : gmval;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pictures. Buffers hold 4 bytes per pixel: red, green, blue, alpha, as buffer_get_surface writes them
+// ---------------------------------------------------------------------------------------------------------------------
+
+// A new tensor from a picture: resized, normalised, in the order the model wants
+[global, bind = typed_gml]
+function onnx_tensor_from_image([type_hint = buffer] pixels, offset : int32, width : int32, height : int32, [type_hint = `OnnxImageOptions?`] options : gmval) : int32;
+
+// Writes a tensor as a picture
+[global, bind = typed_gml]
+function onnx_tensor_to_image(tensor : int32, [type_hint = buffer] pixels, offset : int32, [type_hint = `OnnxPictureOptions?`] options : gmval) : int32;
+
+// Where a picture lands in the model with an OnnxFit, to bring boxes back to the picture
+[global, bind = typed_gml, type_hint = `OnnxImageFit`]
+function onnx_image_get_fit(width : real, height : real, model_width : real, model_height : real, fit : int32) : gmval;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Sound
+// ---------------------------------------------------------------------------------------------------------------------
+
+// A new Float32 tensor from samples: mixed to one channel, at the rate the model wants. size is in bytes
+[global, bind = typed_gml]
+function onnx_tensor_from_audio([type_hint = buffer] samples, offset : int32, size : int32, [type_hint = `OnnxAudioOptions?`] options : gmval) : int32;
+
+// The same from a buffer that holds a .wav file, which knows its own rate, channels and type
+[global, bind = typed_gml]
+function onnx_tensor_from_wav([type_hint = buffer] file, offset : int32, size : int32, [type_hint = `OnnxAudioOptions?`] options : gmval) : int32;
+
+// Writes a tensor from -1 to 1 as 16-bit samples. Returns how many
+[global, bind = typed_gml]
+function onnx_tensor_to_audio(tensor : int32, [type_hint = buffer] samples, offset : int32) : int32;
+
+// A new tensor with the mel spectrogram (or MFCC) of a sound: what most sound models want to see
+[global, bind = typed_gml]
+function onnx_tensor_mel(tensor : int32, [type_hint = `OnnxMelOptions?`] options : gmval) : int32;

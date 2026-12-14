@@ -1,0 +1,10 @@
+{
+  "$GMScript":"v1",
+  "%Name":"GMONNX_web",
+  "isCompatibility":false,
+  "isDnD":false,
+  "name":"GMONNX_web",
+  "parent":{"name":"GMONNX","path":"folders/GMONNX.yy",},
+  "resourceType":"GMScript",
+  "resourceVersion":"2.0",
+}

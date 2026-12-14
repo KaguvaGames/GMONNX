@@ -1,0 +1,16 @@
+# downloads
+_dl/
+# build trees
+**/source/out/
+**/source/build/
+output/
+# binaries built by CMake into the extension folder
+source/GMONNX_gml/extensions/GMONNX/*.pdb
+source/GMONNX_gml/extensions/GMONNX/*.lib
+source/GMONNX_gml/extensions/GMONNX/*.exp
+# ONNX Runtime: tools/fetch_onnxruntime.py
+source/GMONNX_gml/datafiles/onnx/web/
+# Other people's models that you try. The small ones of the demo and the tests are ours and belong to the repo
+source/GMONNX_gml/datafiles/onnx/extra/
+.DS_Store
+__pycache__/
