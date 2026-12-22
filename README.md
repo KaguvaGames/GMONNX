@@ -17,14 +17,14 @@ For hands, faces, poses, objects and people in front of a camera, use our extens
 
 ## Status
 
-Tested on 2026-12-13 with GameMaker runtime 2024.14.4.268 and the demo's self-test, which compares results with Python's ONNX Runtime.
+Tested on 2026-12-13 (Pixel 9 on 2026-12-22) with GameMaker runtime 2024.14.4.268 and the demo's self-test, which compares results with Python's ONNX Runtime.
 
 | Platform | State |
 |---|---|
 | Windows x64 | passes, 332 checks |
 | macOS, Apple silicon | passes, 334 checks. The Intel half of the library builds and has not run |
 | Linux, Ubuntu 24.04 x64 | passes, 332 checks |
-| Android, arm64 | passes on an Android 15 emulator, 334 checks. No real phone yet. armeabi-v7a and x86_64 build and have not run |
+| Android, arm64 | passes on a Pixel 9 (Android 17), 334 checks, Photos: cut-out 0.70 s, depth 0.39 s on the processor; and on an Android 15 emulator, 334 checks. armeabi-v7a and x86_64 build and have not run |
 | iOS | passes on an iPhone 13 (iOS 27.2), 334 checks, with the page Photos: cut-out 0.35 s, depth 0.17 s |
 | HTML5 | passes in headless Edge on Windows, 332 checks without and 331 with a graphics card (WebGPU). No other browser and no phone tried yet |
 | Together with GMPiper | one game with both passes on macOS and in HTML5; not tried on the others |
@@ -146,7 +146,7 @@ This is what Microsoft's official 1.23.2 libraries have:
 | Platform | In the library | What happened in the self-test |
 |---|---|---|
 | macOS | Core ML, WebGPU | both ran whole models with the right results |
-| Android | NNAPI, XNNPACK | both ran on the emulator with the right results. XNNPACK took 6 of 12 steps. An emulator has no real accelerator: measure on phones |
+| Android | NNAPI, XNNPACK | right results on the emulator and a Pixel 9. On the Pixel 9, NNAPI refused the test model (its Edge TPU driver cannot run it), so it fell back to the processor with that reason. XNNPACK took 6 of 12 steps: 3.8 ms against 4.0 ms on one processor thread for the small benchmark |
 | iOS | Core ML | the self-test passes on an iPhone 13 |
 | Windows | none | the processor, with the reason |
 | Linux | none | the processor, with the reason |
