@@ -15,6 +15,19 @@ cut out, measured or painted. No internet, no server. Every function starts with
 
 For hands, faces, poses, objects and people in front of a camera, use our extension GMMediaPipe: it has those models inside.
 
+## When to use it
+
+**A good choice for:**
+
+- Running a model you trained yourself, such as an enemy's brain or a sound recogniser, on the player's device without internet.
+- Many small decisions at once: 60 creatures with a trained brain took 0.3 ms on our Windows PC from 2017.
+
+**Better with something else:**
+
+- Hands, faces, poses or objects in front of a camera: GMMediaPipe has those models inside. For speech to text, use GMWhisper.
+- Enemies that patrol, chase and search: plain GML or GMBehaviorTree is easier to change and needs no training.
+- Small downloads and big models on the web: it adds 14 MB on Windows, and a browser loads 12 MB with the first model.
+
 ## Status
 
 Tested on 2026-12-13 (Pixel 9 on 2026-12-22) with GameMaker runtime 2024.14.4.268 and the demo's self-test, which compares results with Python's ONNX Runtime.
