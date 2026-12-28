@@ -11,7 +11,7 @@
 | Depth Anything V2 Small, only if you ship it | Apache-2.0 | keep [docs/licenses/DepthAnythingV2.txt](licenses/DepthAnythingV2.txt) and name it in your credits |
 | Your model | **look it up** | a model is somebody's work, and so is what it was trained on |
 
-There is no GPL code. Only the demo uses the font Noto Sans (SIL Open Font License 1.1) and the demo's models and voices
+There is no GPL code. Only the demo uses the font Noto Sans (SIL Open Font License 1.1, text in tools/assets/OFL.txt) and the demo's models and voices
 ([MODELS.md](MODELS.md), one of them needs a credit).
 
 **Not every model on the internet may be used in a game you sell.** "Non-commercial" (CC BY-NC), "research only" and the AGPL-3.0
