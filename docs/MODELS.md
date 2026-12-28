@@ -3,8 +3,8 @@
 ## The demo's own models
 
 They are in [datafiles/onnx](../source/GMONNX_gml/datafiles/onnx), small, and free to use in commercial games (MIT, like GMONNX).
-Nothing was downloaded to make them: the training data are made by the scripts too. They show how the extension is used, and
-their quality is that of small networks trained for minutes on a processor.
+But for `painter.onnx`, nothing was downloaded to make them: the training data are made by the scripts too. They show how the extension is
+used, and their quality is that of small networks trained for minutes on a processor.
 
 | File | What it does | Input | Output | Trained on | Made by |
 |---|---|---|---|---|---|
@@ -13,7 +13,8 @@ their quality is that of small networks trained for minutes on a processor.
 | `wake.onnx` | "open sesame" or not | `mel` [batch, 40, 94] | `chance` [batch, 1] | voices of Piper | [train_sounds.py](../tools/py/train_sounds.py) |
 | `cutout.onnx` | which pixels belong to a thing | `image` [1, 3, 128, 128] | `solid` [1, 1, 128, 128] | made-up 3D scenes | [train_pictures.py](../tools/py/train_pictures.py) |
 | `depth.onnx` | how near each pixel is: 4 / distance | `image` [1, 3, 128, 128] | `nearness` [1, 1, 128, 128] | made-up 3D scenes | [train_pictures.py](../tools/py/train_pictures.py) |
-| `style.onnx` | paints a picture: 0 = oil paint, 1 = neon | `image` [1, 3, height, width], `style` [1] | `painted` [1, 3, height, width] | made-up 3D scenes and a filter | [train_pictures.py](../tools/py/train_pictures.py) |
+| `painter.onnx` | paints a picture like Van Gogh, like Hokusai, as stained glass, in neon, or in a mix of them | `image` [1, 3, height, width] (sizes that 4 divides), `styles` [1, 4], together 1 | `painted` [1, 3, height, width] | pictures of our own demos, two paintings and two pictures of our own | [train_painter.py](../tools/py/train_painter.py) |
+| `style.onnx` | a smaller painter for slow devices: 0 = oil paint, 1 = neon | `image` [1, 3, height, width], `style` [1] | `painted` [1, 3, height, width] | made-up 3D scenes and a filter | [train_pictures.py](../tools/py/train_pictures.py) |
 
 How good they are, on examples that were not in their training:
 
@@ -22,6 +23,13 @@ How good they are, on examples that were not in their training:
 - `wake.onnx`: hears 96% of the "open sesame"s of voices it never met, and takes 0.4% of other phrases for one.
 - `cutout.onnx`: its outline overlaps the true one by 91%. `depth.onnx`: 25% off on average.
 - `style.onnx`: its pictures differ from the filter it learned from by 4% of the brightness range on average.
+
+`painter.onnx` learned its styles from The Starry Night (Vincent van Gogh, 1889) and The Great Wave off Kanagawa (Katsushika Hokusai, 1831), both in the
+public domain, and from two pictures that the script draws. Its teacher was the network VGG-16 (K. Simonyan and A. Zisserman, Visual Geometry Group,
+University of Oxford, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), which compares pictures. The teacher is not in the file, and not
+in this repository. The method is that of J. Johnson, A. Alahi and L. Fei-Fei (2016), with the mixing of V. Dumoulin and others (2016). For a style of
+your own, put your picture into the script's list. Use pictures that are yours or in the public domain: a living painter's style learned from
+their paintings is not a nice thing to ship.
 
 **What they can't do.** The cut-out and depth models know spheres, boxes and cylinders on a ground: on a photo they are wrong. The
 sound model knows synthetic sounds: how well it hears real ones through a microphone has not been tried. The wake word model has heard
@@ -42,6 +50,8 @@ python tools/py/train_creature.py 25
 python tools/py/train_pictures.py data 1400
 python tools/py/train_pictures.py scene 50
 python tools/py/train_pictures.py style 40
+python tools/py/train_painter.py styles <folder>
+python tools/py/train_painter.py train <folder> 85        # the head of the script says what the folder needs. A graphics card helps
 python tools/py/train_sounds.py sounds 12
 python tools/py/train_sounds.py speak <GMPiper repository>/source/GMPiper_gml/datafiles/piper
 python tools/py/train_sounds.py wake 10

@@ -13,6 +13,8 @@ cut out, measured or painted. No internet, no server. Every function starts with
   how many of its steps, and why if it is not what you asked for.
 - **Clear errors:** a wrong shape, type or name is reported with what the model wants and what it got.
 
+![The demo's painted game: a boat, waves and an island, painted by a network while the game runs](docs/images/painted.jpg)
+
 For hands, faces, poses, objects and people in front of a camera, use our extension GMMediaPipe: it has those models inside.
 
 ## When to use it
@@ -224,6 +226,10 @@ of its runs in brackets. "Painting" is the style model on 320 x 180. All of thes
 | Ubuntu 24.04, virtual machine on that PC | 13 to 35 (7.6) | 156 to 198 | 0.4 to 0.9 |
 | Android 15 emulator on the Mac mini | 2.5 (1.4) | 22 | 0.05 |
 | Edge, on a laptop with all cores busy | 34 (18) | 510 | 5.4 |
+
+The page "Painted game" now shows a 3D scene and a larger painter with four styles (`painter.onnx`, 1.3 MB), measured on 2026-12-28 at 480 x 272: 54 ms a
+picture on the Mac mini's processor and 111 to 118 ms on the Windows PC. "Painting" above is the small network, which the page still offers for slow devices.
+The new page has been tried on macOS and Windows only so far.
 
 Photos, with the two models of the page Photos (U²-Net-p at 320 x 320, Depth Anything V2 Small in 8 bits at 252 x 252), on the processor of the
 same busy machines:
