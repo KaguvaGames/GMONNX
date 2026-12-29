@@ -4,7 +4,7 @@
 
 | Part | Licence | What you must do |
 |---|---|---|
-| GMONNX (its C++, JavaScript and GML) | free with credit, [LICENSE](../LICENSE) | write "Uses GMONNX by Kaguva Games" in your credits |
+| GMONNX (its C++, JavaScript and GML) | free with credit, [LICENSE](../LICENSE) | write "Uses GMONNX by Kaguva" in your credits |
 | ONNX Runtime 1.23.2, Microsoft | MIT | keep the text of [docs/licenses/ONNXRuntime.txt](licenses/ONNXRuntime.txt) |
 | Libraries inside ONNX Runtime | MIT, BSD, Apache-2.0 and others | ship `ThirdPartyNotices.txt` from [extensions/GMONNXRuntime](../source/GMONNX_gml/extensions/GMONNXRuntime) |
 | U²-Net-p, only if you ship it | Apache-2.0 | keep [docs/licenses/U2Net.txt](licenses/U2Net.txt) and name it in your credits |

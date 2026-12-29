@@ -280,9 +280,9 @@ Only **Photos** needs two models of others (Apache-2.0, 32 MB): run `python tool
 | `source/src/native`, `source/src/web`, `tools/web/bridge.js` | threads, files and ONNX Runtime; the browser's version of the same |
 | [docs/TESTING.md](docs/TESTING.md) | the self-test, how to run it on each platform, traps |
 
-GMONNX: free to use, also in games you sell. Your game's credits must say "Uses GMONNX by Kaguva Games". See [LICENSE](LICENSE). The parts by others: [docs/LICENSING.md](docs/LICENSING.md).
+GMONNX: free to use, also in games you sell. Your game's credits must say "Uses GMONNX by Kaguva". See [LICENSE](LICENSE). The parts by others: [docs/LICENSING.md](docs/LICENSING.md).
 
 ## Support
 
-GMONNX is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+GMONNX is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva
 on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
