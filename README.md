@@ -32,16 +32,16 @@ For hands, faces, poses, objects and people in front of a camera, use our extens
 
 ## Status
 
-Tested on 2026-12-13 (Pixel 9 on 2026-12-22) with GameMaker runtime 2024.14.4.268 and the demo's self-test, which compares results with Python's ONNX Runtime.
+Tested on 2026-12-13 (Pixel 9 on 2026-12-22, HTML5 and Windows on 2027-01-01) with GameMaker runtime 2024.14.4.268 and the demo's self-test, which compares results with Python's ONNX Runtime.
 
 | Platform | State |
 |---|---|
-| Windows x64 | passes, 332 checks |
+| Windows x64 | passes, 337 checks |
 | macOS, Apple silicon | passes, 334 checks. The Intel half of the library builds and has not run |
 | Linux, Ubuntu 24.04 x64 | passes, 332 checks |
 | Android, arm64 | passes on a Pixel 9 (Android 17), 334 checks, Photos: cut-out 0.70 s, depth 0.39 s on the processor; and on an Android 15 emulator, 334 checks. armeabi-v7a and x86_64 build and have not run |
 | iOS | passes on an iPhone 13 (iOS 27.2), 334 checks, with the page Photos: cut-out 0.35 s, depth 0.17 s |
-| HTML5 | passes in headless Edge on Windows, 332 checks without and 331 with a graphics card (WebGPU). No other browser and no phone tried yet |
+| HTML5 | passes in headless Edge on Windows, 337 checks without a graphics card (six are new: sounds made after another one was freed). With one (WebGPU) it passed on 2026-12-13, before those. No other browser and no phone tried yet |
 | Together with GMPiper | one game with both passes on macOS and in HTML5; not tried on the others |
 
 Not tried: a real microphone, a model over 27 MB.

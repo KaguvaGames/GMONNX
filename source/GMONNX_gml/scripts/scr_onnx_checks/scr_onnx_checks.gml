@@ -242,6 +242,15 @@ function onnx_step_helpers()
     onnx_check("samples", _got[0] == 0 && abs(_got[1] - 16384) <= 1 && _got[3] == 32767 && _got[5] == 32767 && _got[6] == -32768, _got);
     buffer_delete(_b);
     onnx_tensor_free(_s);
+    // a sound made after another one was freed: in browsers every second one was silent (see tools/web/bridge.js)
+    static _pcm = buffer_create(3200, buffer_fixed, 2);     // it stays: GameMaker can still hold it for a moment
+    buffer_set_used_size(_pcm, 3200);
+    for (var _i = 0; _i < 6; _i++)
+    {
+        var _sound = audio_create_buffer_sound(_pcm, buffer_s16, 16000, 0, 3200, audio_mono);
+        onnx_check("sound " + string(_i + 1) + " after a freed one", audio_exists(_sound), _sound);
+        audio_free_buffer_sound(_sound);
+    }
     var _f = onnx_image_get_fit(200, 100, 64, 64, OnnxFit.Contain);
     onnx_check("fit of a picture", _f.scale_x == 0.32 && _f.scale_y == 0.32 && _f.offset_x == 0 && _f.offset_y == 16, _f);
     var _box = onnx_box_to_picture({ left: 32, top: 32, box_width: 16, box_height: 8 }, _f);
